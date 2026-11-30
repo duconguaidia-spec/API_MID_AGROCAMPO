@@ -16,9 +16,10 @@ import (
 )
 
 type cotizacionReporte struct {
-	Fecha     string  `json:"fecha"`
-	Categoria string  `json:"categoria"`
-	Precio    float64 `json:"precio"`
+	Fecha     string   `json:"fecha"`
+	Subasta   *int64   `json:"numero_externo,omitempty"`
+	Categoria string   `json:"categoria"`
+	Precio    *float64 `json:"precio"`
 }
 
 type datosReporte struct {
@@ -40,14 +41,26 @@ func (r reporteGanado) instantaneaValida() bool {
 	return (r.Formato == "pdf" || r.Formato == "xlsx") && json.Unmarshal([]byte(r.Filtros), &datos) == nil && len(datos.Cotizaciones) > 0
 }
 
-func cotizacionesParaReporte(req *http.Request) ([]cotizacionReporte, error) {
-	resp, status, err := peticionModulo(req, "crud_agropecuario", "cotizaciones/", http.MethodGet, nil)
+type panelReporte struct {
+	Revision     string              `json:"revision"`
+	Cotizaciones []cotizacionReporte `json:"cotizaciones"`
+}
+
+func cotizacionesParaReporte(req *http.Request) (panelReporte, error) {
+	var panel panelReporte
+	resp, status, err := peticionModulo(req, "crud_agropecuario", "cotizaciones/?vista=panel", http.MethodGet, nil)
 	if err != nil || status >= 400 || !resp.Success {
-		return nil, errors.New("no se pudieron leer las cotizaciones")
+		return panel, errors.New("no se pudieron leer las cotizaciones")
 	}
-	var filas []cotizacionReporte
-	err = json.Unmarshal(resp.Data, &filas)
-	return filas, err
+	err = json.Unmarshal(resp.Data, &panel)
+	return panel, err
+}
+
+func (fila cotizacionReporte) numeroSubasta() string {
+	if fila.Subasta == nil {
+		return ""
+	}
+	return strconv.FormatInt(*fila.Subasta, 10)
 }
 
 func (c *ModulosController) DescargarReporte() {
@@ -105,15 +118,21 @@ func reporteExcel(filas []cotizacionReporte) ([]byte, error) {
 		hoja.WriteString(`</t></is></c>`)
 	}
 	hoja.WriteString("<row>")
-	for _, encabezado := range []string{"Fecha", "Categoría", "Precio (COP/kg)"} {
+	for _, encabezado := range []string{"Fecha", "Subasta", "Categoría", "Precio (COP/kg)"} {
 		celda(encabezado)
 	}
 	hoja.WriteString("</row>")
 	for _, fila := range filas {
 		hoja.WriteString("<row>")
 		celda(fila.Fecha)
+		celda(fila.numeroSubasta())
 		celda(fila.Categoria)
-		fmt.Fprintf(&hoja, "<c><v>%.2f</v></c></row>", fila.Precio)
+		if fila.Precio == nil {
+			celda("Sin dato")
+		} else {
+			fmt.Fprintf(&hoja, "<c><v>%.2f</v></c>", *fila.Precio)
+		}
+		hoja.WriteString("</row>")
 	}
 	hoja.WriteString(`</sheetData></worksheet>`)
 	partes := map[string]string{
@@ -143,7 +162,7 @@ func reportePDF(filas []cotizacionReporte) []byte {
 	var paginas []string
 	for inicio := 0; inicio < len(filas); inicio += 42 {
 		var pagina strings.Builder
-		pagina.WriteString("BT /F1 11 Tf 15 TL 45 795 Td (AgroCampo - Cotizaciones de ganado) Tj T* T* (Fecha       Categoria                                      COP/kg) Tj T* T*\n")
+		pagina.WriteString("BT /F1 11 Tf 15 TL 45 795 Td (AgroCampo - Cotizaciones de ganado) Tj T* T* (Fecha       Subasta    Categoria                           COP/kg) Tj T* T*\n")
 		for _, fila := range filas[inicio:min(inicio+42, len(filas))] {
 			categoria := strings.Map(func(r rune) rune {
 				if unicode.Is(unicode.Mn, r) {
@@ -154,7 +173,11 @@ func reportePDF(filas []cotizacionReporte) []byte {
 				}
 				return r
 			}, norm.NFD.String(fila.Categoria))
-			linea := fmt.Sprintf("%-11.10s %-43.43s %12.2f", fila.Fecha, categoria, fila.Precio)
+			valor := "Sin dato"
+			if fila.Precio != nil {
+				valor = strconv.FormatFloat(*fila.Precio, 'f', 2, 64)
+			}
+			linea := fmt.Sprintf("%-11.10s %-10s %-32.32s %12s", fila.Fecha, fila.numeroSubasta(), categoria, valor)
 			linea = strings.NewReplacer(`\`, `\\`, `(`, `\(`, `)`, `\)`).Replace(linea)
 			fmt.Fprintf(&pagina, "(%s) Tj T*\n", linea)
 		}

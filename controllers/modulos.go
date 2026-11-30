@@ -24,10 +24,17 @@ var recursosModulo = map[string]recursoModulo{
 	"temas-guardados":   {"crud_contenido", "guardados"},
 	"categorias-ganado": {"crud_agropecuario", "categoria_ganado"}, "subastas": {"crud_agropecuario", "subasta"},
 	"precios-ganado": {"crud_agropecuario", "tr_precio_subasta_ganado"}, "mediciones": {"crud_agropecuario", "sector"},
-	"reportes": {"crud_reportes", "reporteactividad"},
+	"estadisticas-ganado": {"crud_agropecuario", "cotizaciones"},
+	"reportes":            {"crud_reportes", "reporteactividad"},
 }
 
 var clienteModulos = &http.Client{Timeout: 10 * time.Second}
+var clienteSincronizacion = &http.Client{
+	Timeout:       85 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+const rutaSincronizacion = "sincronizar-precios/"
 
 func (c *ModulosController) responder(status int, datos interface{}, mensaje string) {
 	c.Ctx.Output.SetStatus(status)
@@ -122,23 +129,24 @@ func (c *ModulosController) Operar() {
 				c.responder(400, nil, "Selecciona PDF o Excel")
 				return
 			}
-			filas, err := cotizacionesParaReporte(c.Ctx.Request)
+			panel, err := cotizacionesParaReporte(c.Ctx.Request)
 			if err != nil {
 				c.responder(502, nil, "No fue posible obtener las cotizaciones del reporte")
 				return
 			}
-			if len(filas) == 0 {
+			if revision, _ := datos["revision"].(string); revision != "" && revision != panel.Revision {
+				c.responder(409, nil, "Las cotizaciones cambiaron. Revisa la gráfica actualizada y vuelve a solicitar el reporte.")
+				return
+			}
+			if len(panel.Cotizaciones) == 0 {
 				c.responder(409, nil, "Todavía no hay cotizaciones para exportar")
 				return
 			}
-			instantanea, _ := json.Marshal(datosReporte{Cotizaciones: filas})
+			instantanea, _ := json.Marshal(datosReporte{Cotizaciones: panel.Cotizaciones})
 			datos = map[string]interface{}{"tipo": "ganado", "formato": formato, "estado": "completado", "filtros": string(instantanea), "activo": true, "solicitado_por": usuario.ID, "completado_en": time.Now().UTC()}
 		case "precios-ganado":
-			if metodo != http.MethodPost || id != "" || usuario.Rol != "administrador" {
-				c.responder(403, nil, "No tienes permisos para actualizar precios")
-				return
-			}
-			recurso.ruta = "precio-subasta"
+			c.responder(http.StatusMethodNotAllowed, nil, "Los precios de Estadísticas se actualizan desde Subacasanare.")
+			return
 		default:
 			c.responder(405, nil, "Operación no disponible")
 			return
@@ -147,6 +155,9 @@ func (c *ModulosController) Operar() {
 		cuerpo, _ = json.Marshal(datos)
 	}
 	query := "limit=-1"
+	if nombre == "estadisticas-ganado" && metodo == http.MethodGet {
+		query += "&vista=panel"
+	}
 	if nombre == "reportes" && metodo == http.MethodGet {
 		if id != "" {
 			c.responder(405, nil, "Consulta el listado de tus reportes")
@@ -239,10 +250,14 @@ func peticionModulo(origen *http.Request, config, ruta, metodo string, datos []b
 		return resultado, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if config == "crud_usuarios" {
+	cliente := clienteModulos
+	if config == "crud_agropecuario" && ruta == rutaSincronizacion {
+		cliente = clienteSincronizacion
+	}
+	if config == "crud_usuarios" || cliente == clienteSincronizacion {
 		req.Header.Set("X-Agrocampo-Interno", beego.AppConfig.DefaultString("clave_crud_usuarios", ""))
 	}
-	resp, err := clienteModulos.Do(req)
+	resp, err := cliente.Do(req)
 	if err != nil {
 		return resultado, 0, err
 	}
