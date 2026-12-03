@@ -296,14 +296,10 @@ func peticionModulo(origen *http.Request, config, ruta, metodo string, datos []b
 	}
 	req.Header.Set("Content-Type", "application/json")
 	cliente := clienteModulos
-<<<<<<< HEAD
 	if config == "crud_agropecuario" && ruta == rutaSincronizacion {
 		cliente = clienteSincronizacion
 	}
 	if config == "crud_usuarios" || cliente == clienteSincronizacion {
-=======
-	if config == "crud_usuarios" {
->>>>>>> e5d70ab3f5611824448e6fb75d0853f6c41f44ce
 		req.Header.Set("X-Agrocampo-Interno", beego.AppConfig.DefaultString("clave_crud_usuarios", ""))
 	} else if config == "crud_contenido" && metodo == http.MethodPatch {
 		if err := agregarClaveEdicionInterna(req); err != nil {
