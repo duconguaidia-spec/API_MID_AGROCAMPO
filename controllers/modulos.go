@@ -301,7 +301,8 @@ func peticionModulo(origen *http.Request, config, ruta, metodo string, datos []b
 	}
 	if config == "crud_usuarios" || cliente == clienteSincronizacion {
 		req.Header.Set("X-Agrocampo-Interno", beego.AppConfig.DefaultString("clave_crud_usuarios", ""))
-	} else if config == "crud_contenido" && metodo == http.MethodPatch {
+	} else if (config == "crud_contenido" && metodo == http.MethodPatch) ||
+		(config == "crud_noticias" && (metodo == http.MethodPatch || metodo == http.MethodDelete)) {
 		if err := agregarClaveEdicionInterna(req); err != nil {
 			return resultado, 0, err
 		}
