@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	beego "github.com/beego/beego/v2/server/web"
 )
@@ -29,6 +30,16 @@ var recursosModulo = map[string]recursoModulo{
 }
 
 var clienteModulos = &http.Client{Timeout: 10 * time.Second}
+var asuntosSoporte = map[string]string{
+	"sugerencia":                  "Sugerencia",
+	"queja":                       "Queja",
+	"reclamo":                     "Reclamo",
+	"felicitacion_agradecimiento": "Felicitación o agradecimiento",
+	"solicitud_informacion":       "Solicitud de Información",
+	"derecho_peticion":            "Derecho de petición",
+	"denuncia":                    "Denuncia",
+}
+
 var clienteSincronizacion = &http.Client{
 	Timeout:       85 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -162,8 +173,35 @@ func (c *ModulosController) Operar() {
 			} else {
 				datos["activo"] = true
 			}
+		case "preguntas":
+			if metodo != http.MethodPost || id != "" {
+				c.responder(http.StatusMethodNotAllowed, nil, "Operación no disponible")
+				return
+			}
+			if usuario.Rol != "administrador" {
+				c.responder(http.StatusForbidden, nil, "Solo un administrador puede publicar preguntas frecuentes")
+				return
+			}
+			pregunta, _ := datos["pregunta"].(string)
+			respuesta, _ := datos["respuesta"].(string)
+			pregunta, respuesta = strings.TrimSpace(pregunta), strings.TrimSpace(respuesta)
+			if pregunta == "" || respuesta == "" || utf8.RuneCountInString(pregunta) > 255 || utf8.RuneCountInString(respuesta) > 10000 {
+				c.responder(http.StatusBadRequest, nil, "Completa la pregunta (máximo 255 caracteres) y la respuesta (máximo 10 000 caracteres)")
+				return
+			}
+			datos = map[string]interface{}{"pregunta": pregunta, "respuesta": respuesta, "activo": true}
 		case "tickets":
-			datos = map[string]interface{}{"usuario_id": usuario.ID, "asunto": "Incidencia desde AgroCampo", "descripcion": datos["descripcion"]}
+			asunto := "Incidencia desde AgroCampo"
+			if tipo, enviado := datos["tipo"]; enviado {
+				clave, _ := tipo.(string)
+				var valido bool
+				asunto, valido = asuntosSoporte[clave]
+				if !valido {
+					c.responder(http.StatusBadRequest, nil, "Selecciona un tipo de solicitud válido")
+					return
+				}
+			}
+			datos = map[string]interface{}{"usuario_id": usuario.ID, "asunto": asunto, "descripcion": datos["descripcion"]}
 		case "reportes":
 			if metodo != http.MethodPost || id != "" {
 				c.responder(405, nil, "Operación no disponible")
@@ -300,6 +338,7 @@ func peticionModulo(origen *http.Request, config, ruta, metodo string, datos []b
 		cliente = clienteSincronizacion
 	}
 	if config == "crud_usuarios" || cliente == clienteSincronizacion {
+
 		req.Header.Set("X-Agrocampo-Interno", beego.AppConfig.DefaultString("clave_crud_usuarios", ""))
 	} else if config == "crud_contenido" && metodo == http.MethodPatch {
 		if err := agregarClaveEdicionInterna(req); err != nil {
