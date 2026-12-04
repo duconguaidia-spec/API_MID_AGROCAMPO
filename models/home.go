@@ -43,6 +43,9 @@ type NoticiaHome struct {
 
 // Un contador en null significa "no disponible"
 type ContadoresHome struct {
+	Foros    *int `json:"Foros"`
+	Noticias *int `json:"Noticias"`
+	// Conservado para los clientes que todavía muestran la suma.
 	ForosNoticias *int `json:"ForosNoticias"`
 	Productores   *int `json:"Productores"`
 	Veterinarias  *int `json:"Veterinarias"`

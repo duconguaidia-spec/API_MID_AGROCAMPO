@@ -62,16 +62,9 @@ func (c *HomeController) obtener(url string, destino interface{}) (int, error) {
 	return http.StatusOK, nil
 }
 
-func (c *HomeController) contarForosNoticias(urlForos string, urlNoticias string) *int {
+func (c *HomeController) contarForos(url string) *int {
 	var foros []models.TemaForoCrud
-	_, err := c.obtener(urlForos+"?limit=-1", &foros)
-	if err != nil {
-		return nil
-	}
-
-	var noticias []models.NoticiaCrud
-	_, err = c.obtener(urlNoticias+"?limit=-1&query=Estado:publicada,AccesoLimitado:false", &noticias)
-	if err != nil {
+	if _, err := c.obtener(url+"?limit=-1", &foros); err != nil {
 		return nil
 	}
 
@@ -81,6 +74,16 @@ func (c *HomeController) contarForosNoticias(urlForos string, urlNoticias string
 			total++
 		}
 	}
+	return &total
+}
+
+func (c *HomeController) contarNoticias(url string) *int {
+	var noticias []models.NoticiaCrud
+	if _, err := c.obtener(url+"?limit=-1&query=Estado:publicada,AccesoLimitado:false", &noticias); err != nil {
+		return nil
+	}
+
+	total := 0
 	for _, noticia := range noticias {
 		if noticia.PublicadaEn != nil {
 			total++
@@ -208,12 +211,17 @@ func (c *HomeController) GetAll() {
 
 	var resumen models.HomeResponse
 	var tareas sync.WaitGroup
-	tareas.Go(func() { resumen.Contadores.ForosNoticias = c.contarForosNoticias(urlForos, urlNoticias) })
+	tareas.Go(func() { resumen.Contadores.Foros = c.contarForos(urlForos) })
+	tareas.Go(func() { resumen.Contadores.Noticias = c.contarNoticias(urlNoticias) })
 	tareas.Go(func() { resumen.Contadores.Veterinarias = c.contarVeterinarias(urlVeterinarias) })
 	tareas.Go(func() { resumen.Contadores.Productores = c.contarProductores() })
 	tareas.Go(func() { resumen.Contadores.Eficiencia = c.calcularEficiencia(urlSolicitudes) })
 	tareas.Go(func() { resumen.Noticias = c.ultimasNoticias(urlNoticias) })
 	tareas.Wait()
+	if resumen.Contadores.Foros != nil && resumen.Contadores.Noticias != nil {
+		total := *resumen.Contadores.Foros + *resumen.Contadores.Noticias
+		resumen.Contadores.ForosNoticias = &total
+	}
 	c.Ctx.Output.SetStatus(http.StatusOK)
 	c.Data["json"] = resumen
 	c.ServeJSON()
