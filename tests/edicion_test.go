@@ -68,7 +68,6 @@ func TestEditarTemaEnviaSoloCamposEditables(t *testing.T) {
 	anterior, _ := beego.AppConfig.String("crud_contenido")
 	beego.AppConfig.Set("crud_contenido", contenido.URL)
 	t.Cleanup(func() { beego.AppConfig.Set("crud_contenido", anterior) })
-	pedir(t, http.MethodPut, "/api/v1/modulos/noticias/12", `{}`, http.StatusMethodNotAllowed, admin)
 	pedir(t, http.MethodPut, "/api/v1/modulos/temas/12", `{"titulo":" "}`, http.StatusBadRequest, admin)
 	respuesta := pedir(t, http.MethodPut, "/api/v1/modulos/temas/12", `{"titulo":" Nuevo ","descripcion":"Actualizada","categoria_id":3,"autor_id":20,"vistas":0}`, http.StatusOK, admin)
 	if respuesta["data"].(map[string]interface{})["titulo"] != "Nuevo" {

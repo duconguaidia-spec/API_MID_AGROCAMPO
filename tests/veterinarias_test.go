@@ -78,6 +78,11 @@ func TestLecturaYCreacionVeterinaria(t *testing.T) {
 			if !strings.HasSuffix(r.URL.Path, "/") {
 				t.Error("POST debe usar la ruta de colección del CRUD")
 			}
+			var cuerpo map[string]interface{}
+			json.NewDecoder(r.Body).Decode(&cuerpo)
+			if cuerpo["latitud"] != 5.34 || cuerpo["longitud"] != -72.39 {
+				t.Errorf("no se enviaron las coordenadas al CRUD: %v", cuerpo)
+			}
 			w.WriteHeader(http.StatusCreated)
 			w.Write([]byte(`{"success":true,"data":{"id":7,"nombre":"Nueva","activo":true}}`))
 		case "POST /v1/producto_veterinaria", "POST /v1/servicioveterinaria":
@@ -105,7 +110,7 @@ func TestLecturaYCreacionVeterinaria(t *testing.T) {
 	if len(detalle["productos"].([]interface{})) != 1 {
 		t.Fatal("faltan los productos del detalle")
 	}
-	pedir(t, "POST", "/api/v1/veterinarias", `{"nombre":"Nueva","direccion":"Calle 1","ciudad":"Yopal","telefono":"123","productos":[{"nombre":"Producto","precio":20}],"servicios":[{"nombre":"Consulta","precio":10}]}`, 201)
+	pedir(t, "POST", "/api/v1/veterinarias", `{"nombre":"Nueva","direccion":"Calle 1","ciudad":"Yopal","telefono":"123","latitud":5.34,"longitud":-72.39,"productos":[{"nombre":"Producto","precio":20}],"servicios":[{"nombre":"Consulta","precio":10}]}`, 201)
 }
 
 func TestEdicionConservaDatosYValidaRelacion(t *testing.T) {
@@ -122,6 +127,9 @@ func TestEdicionConservaDatosYValidaRelacion(t *testing.T) {
 			json.NewDecoder(r.Body).Decode(&cuerpo)
 			if cuerpo["propietario_id"] != float64(9) || cuerpo["ciudad"] != "Yopal" || cuerpo["aprobado"] != true || cuerpo["nombre"] != "Editada" {
 				t.Errorf("datos perdidos o campos protegidos modificados: %v", cuerpo)
+			}
+			if cuerpo["latitud"] != 5.34 || cuerpo["longitud"] != -72.39 {
+				t.Errorf("no se actualizaron las coordenadas: %v", cuerpo)
 			}
 			w.Write([]byte(`{"success":true}`))
 		case "GET /v1/producto_veterinaria/3":
@@ -143,7 +151,7 @@ func TestEdicionConservaDatosYValidaRelacion(t *testing.T) {
 			w.WriteHeader(500)
 		}
 	})
-	pedir(t, "PUT", "/api/v1/veterinarias/7", `{"nombre":"Editada","aprobado":false,"propietario_id":22}`, 200, sesion)
+	pedir(t, "PUT", "/api/v1/veterinarias/7", `{"nombre":"Editada","aprobado":false,"propietario_id":22,"latitud":5.34,"longitud":-72.39}`, 200, sesion)
 	pedir(t, "POST", "/api/v1/veterinarias/7/productos", `{"nombre":"Nuevo","precio":10}`, 201)
 	pedir(t, "PUT", "/api/v1/veterinarias/7/productos/3", `{"nombre":"Actualizado","precio":15}`, 200, sesion)
 	pedir(t, "DELETE", "/api/v1/veterinarias/8/productos/3", "", 404)
@@ -165,6 +173,8 @@ func TestErroresVeterinarias(t *testing.T) {
 	pedir(t, "GET", "/api/v1/veterinarias/99", "", 404)
 	pedir(t, "POST", "/api/v1/veterinarias", `{"nombre":"Incompleta"}`, 400)
 	pedir(t, "PUT", "/api/v1/veterinarias/7", `{"nombre":null}`, 400, sesion)
+	pedir(t, "PUT", "/api/v1/veterinarias/7", `{"latitud":5.34}`, 400, sesion)
+	pedir(t, "POST", "/api/v1/veterinarias", `{"nombre":"Nueva","direccion":"Calle 1","ciudad":"Yopal","telefono":"123","latitud":91,"longitud":-72.39}`, 400)
 	pedir(t, "POST", "/api/v1/veterinarias/7/productos", `{"nombre":"Producto","precio":-1}`, 400)
 	pedir(t, "POST", "/api/v1/veterinarias/7/productos", `{"nombre":"Producto"}`, 502)
 	pedir(t, "DELETE", "/api/v1/veterinarias/7/productos/no-numero", "", 400)

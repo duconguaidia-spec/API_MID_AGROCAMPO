@@ -43,11 +43,25 @@ func (c *VeterinariaController) PutVeterinaria() {
 		c.responderError(http.StatusBadRequest, "Envía los campos de la veterinaria en formato JSON")
 		return
 	}
+	latitud, cambiaLatitud := cambios["latitud"]
+	longitud, cambiaLongitud := cambios["longitud"]
+	if cambiaLatitud || cambiaLongitud {
+		var lat, lng *float64
+		if !cambiaLatitud || !cambiaLongitud || json.Unmarshal(latitud, &lat) != nil ||
+			json.Unmarshal(longitud, &lng) != nil || !coordenadasVeterinariaValidas(lat, lng) {
+			c.responderError(http.StatusBadRequest, mensajeCoordenadasVeterinaria)
+			return
+		}
+	}
 	endpoint, _ := beego.AppConfig.String("url_veterinaria")
 	endpoint = strings.TrimRight(endpoint, "/") + "/" + strconv.Itoa(id)
 	registro, ok := c.obtenerRegistro(endpoint, id)
 	if !ok {
 		return
+	}
+	if cambiaLatitud {
+		registro["latitud"] = latitud
+		registro["longitud"] = longitud
 	}
 	for _, campo := range []string{"nombre", "descripcion", "direccion", "ciudad", "departamento", "telefono", "correo_publico", "horario_atencion"} {
 		if valor, existe := cambios[campo]; existe {

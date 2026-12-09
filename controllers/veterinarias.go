@@ -131,6 +131,10 @@ func (c *VeterinariaController) PostCrearVeterinaria() {
 		)
 		return
 	}
+	if !coordenadasVeterinariaValidas(solicitud.Latitud, solicitud.Longitud) {
+		c.responderError(http.StatusBadRequest, mensajeCoordenadasVeterinaria)
+		return
+	}
 
 	// Valida los productos antes de empezar a guardar datos.
 	for i, producto := range solicitud.Productos {
@@ -325,6 +329,13 @@ func (c *VeterinariaController) PostCrearVeterinaria() {
 		},
 	}
 	c.ServeJSON()
+}
+
+const mensajeCoordenadasVeterinaria = "Envía latitud entre -90 y 90 y longitud entre -180 y 180, o deja ambas vacías"
+
+func coordenadasVeterinariaValidas(latitud, longitud *float64) bool {
+	return (latitud == nil && longitud == nil) ||
+		(latitud != nil && longitud != nil && *latitud >= -90 && *latitud <= 90 && *longitud >= -180 && *longitud <= 180)
 }
 
 // enviarPOSTCRUD envía JSON a una CRUD y decodifica su respuesta.
