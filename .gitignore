@@ -13,6 +13,7 @@ secrets.yaml
 config/secrets.*
 credentials.json
 credentials.yml
+client_secret_*.json
 *.secret
 *.secrets
 
