@@ -2,13 +2,15 @@ package controllers
 
 import (
 	"API_MID_AGROCAMPO/services"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/mail"
-	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +44,8 @@ var sesiones = struct {
 }{datos: map[string]sesion{}}
 
 const nombreSesion = "agrocampo_sesion"
+
+var formatoCodigoCorreo = regexp.MustCompile(`^[0-9]{6}$`)
 
 func sesionActual(r *http.Request) (cuentaSesion, bool) {
 	cookie, err := r.Cookie(nombreSesion)
@@ -82,7 +86,7 @@ func (c *CuentaController) Operar() {
 		return
 	}
 	switch accion {
-	case "registro", "login", "recuperar", "restablecer":
+	case "codigo-registro", "registro", "login", "recuperar", "restablecer":
 		if r.Method != http.MethodPost {
 			c.responder(405, nil, "Operación no disponible")
 			return
@@ -108,31 +112,59 @@ func (c *CuentaController) Operar() {
 		c.responder(404, nil, "Operación no disponible")
 		return
 	}
-	var token string
-	if accion == "recuperar" {
-		correo, _ := datos["correo"].(string)
+	claveInterna := beego.AppConfig.DefaultString("clave_crud_usuarios", "")
+	if len(claveInterna) < 32 {
+		c.responder(502, nil, "Falta configurar la conexión interna con Usuarios")
+		return
+	}
+	var codigo, correo string
+	var enviarCorreo func(string, string, string) error
+	switch accion {
+	case "codigo-registro", "recuperar", "registro", "restablecer":
+		codigo, _ = datos["codigo"].(string)
+		if accion == "restablecer" && codigo == "" && datos["token"] != nil {
+			token, _ := datos["token"].(string)
+			if _, err := hex.DecodeString(token); err != nil || len(token) != 64 {
+				c.responder(400, nil, "Enlace inválido o expirado")
+				return
+			}
+			datos = map[string]interface{}{"token": hashToken(token), "contrasena": datos["contrasena"]}
+			break
+		}
+		correo, _ = datos["correo"].(string)
 		correo = strings.ToLower(strings.TrimSpace(correo))
 		validado, err := mail.ParseAddress(correo)
 		if err != nil || validado.Address != correo {
 			c.responder(400, nil, "Ingresa un correo válido")
 			return
 		}
-		token = tokenAleatorio()
-		datos = map[string]interface{}{"correo": correo, "token": hashToken(token)}
-		accion = "crear-token"
-	} else if accion == "restablecer" {
-		valor, _ := datos["token"].(string)
-		if _, err := hex.DecodeString(valor); err != nil || len(valor) != 64 {
-			c.responder(400, nil, "Enlace inválido o expirado")
+		proposito := "registro"
+		if accion == "recuperar" || accion == "restablecer" {
+			proposito = "recuperacion"
+		}
+		if accion == "codigo-registro" || accion == "recuperar" {
+			enviarCorreo, err = services.PrepararEnvioCorreo()
+			if err != nil {
+				logs.Warn("No se pudo preparar el envío de correo de cuentas: %v", err)
+				c.responder(502, nil, "El envío de códigos por correo no está configurado")
+				return
+			}
+			codigo, err = generarCodigo()
+			if err != nil {
+				c.responder(500, nil, "No se pudo generar el código")
+				return
+			}
+			datos = map[string]interface{}{}
+			accion = "codigo-" + proposito
+		} else if !formatoCodigoCorreo.MatchString(codigo) {
+			c.responder(400, nil, "Ingresa el código de seis dígitos")
 			return
 		}
-		datos["token"] = hashToken(valor)
+		delete(datos, "codigo")
+		datos["correo"] = correo
+		datos["token"] = hashCodigoCorreo(claveInterna, proposito, correo, codigo)
 	}
 	cuerpo, _ := json.Marshal(datos)
-	if len(beego.AppConfig.DefaultString("clave_crud_usuarios", "")) < 32 {
-		c.responder(502, nil, "Falta configurar la conexión interna con Usuarios")
-		return
-	}
 	resp, status, err := peticionModulo(r, "crud_usuarios", "cuenta/"+accion, http.MethodPost, cuerpo)
 	if status == http.StatusForbidden {
 		logs.Warn("Usuarios rechazó la autenticación interna. Comprueba que la MID y Usuarios lean la misma clave")
@@ -173,28 +205,33 @@ func (c *CuentaController) Operar() {
 		c.cookie(clave, 8*60*60)
 		c.responder(200, usuario, "")
 		return
-	case "crear-token":
-		var cuenta struct{ Encontrada bool }
-		if json.Unmarshal(resp.Data, &cuenta) != nil {
-			c.responder(502, nil, "No se pudo preparar la recuperación")
+	case "codigo-registro", "codigo-recuperacion":
+		var resultado struct{ Guardado bool }
+		if json.Unmarshal(resp.Data, &resultado) != nil {
+			c.responder(502, nil, "No se pudo preparar el código")
 			return
 		}
-		if cuenta.Encontrada {
-			if _, err := os.Stat("token/token.json"); err != nil {
-				c.responder(502, nil, "El correo de recuperación no está configurado")
-				return
+		if resultado.Guardado {
+			asunto := "Confirma tu correo en AgroCampo"
+			accionCorreo := "confirmar tu correo y crear tu cuenta"
+			if accion == "codigo-recuperacion" {
+				asunto = "Recupera tu contraseña de AgroCampo"
+				accionCorreo = "restablecer tu contraseña"
 			}
-			servicio, err := services.NewGmailService()
-			if err == nil {
-				base := strings.TrimRight(beego.AppConfig.DefaultString("frontend_publico", "http://localhost:4200"), "/")
-				_, err = servicio.SendEmail(datos["correo"].(string), "Recupera tu cuenta de AgroCampo", "Abre este enlace en los próximos 15 minutos:\n"+base+"/#/restablecer-contrasena/"+token)
-			}
-			if err != nil {
-				c.responder(502, nil, "No se pudo enviar el correo de recuperación")
-				return
+			mensaje := fmt.Sprintf("Tu código para %s es %s.\n\nEs válido durante 15 minutos. Si no lo solicitaste, ignora este correo.", accionCorreo, codigo)
+			if err := enviarCorreo(correo, asunto, mensaje); err != nil {
+				logs.Warn("Gmail no pudo enviar un código de cuenta: %v", err)
+				if accion == "codigo-registro" {
+					c.responder(502, nil, "No se pudo enviar el correo. Vuelve a intentarlo en un minuto.")
+					return
+				}
 			}
 		}
-		c.responder(200, nil, "Si el correo está registrado, recibirás un enlace de recuperación")
+		mensaje := "Revisa tu correo e ingresa el código. Puedes reenviarlo después de un minuto."
+		if accion == "codigo-recuperacion" {
+			mensaje = "Si el correo está registrado, recibirás un código de recuperación."
+		}
+		c.responder(200, nil, mensaje)
 		return
 	case "restablecer":
 		var cuenta cuentaSesion
@@ -232,4 +269,10 @@ func tokenAleatorio() string { var b [32]byte; rand.Read(b[:]); return hex.Encod
 func hashToken(valor string) string {
 	suma := sha256.Sum256([]byte(valor))
 	return hex.EncodeToString(suma[:])
+}
+
+func hashCodigoCorreo(clave, proposito, correo, codigo string) string {
+	mac := hmac.New(sha256.New, []byte(clave))
+	fmt.Fprintf(mac, "agrocampo/codigo-correo\n%s\n%s\n%s", proposito, correo, codigo)
+	return hex.EncodeToString(mac.Sum(nil))
 }

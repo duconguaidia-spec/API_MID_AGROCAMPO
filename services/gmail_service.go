@@ -6,9 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -51,12 +51,12 @@ func NewGmailService() (*GmailService, error) {
 		)
 	}
 
-	//Obtener el cliente http autentificada
-	client, err := getGmailClient(config)
-
+	token, err := tokenFromFile("token/token.json")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("no se pudo cargar token/token.json: %w", err)
 	}
+	client := config.Client(ctx, token)
+	client.Timeout = 12 * time.Second
 
 	// Crear el servicio gmail utilizando el cliente http
 
@@ -74,76 +74,6 @@ func NewGmailService() (*GmailService, error) {
 	return &GmailService{
 		Service: service,
 	}, nil
-}
-
-// Obtener un cliente http autenticado mediante un token.json
-
-func getGmailClient(config *oauth2.Config) (*http.Client, error) {
-	// Definicion path del token
-	tokenPath := "token/token.json"
-
-	token, err := tokenFromFile(tokenPath)
-
-	if err != nil {
-		token, err = getTokenFromWeb(config)
-
-		if err != nil {
-			return nil, err
-		}
-
-		err = saveToken(tokenPath, token)
-
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	return config.Client(
-		context.Background(),
-		token,
-	), nil
-
-}
-
-// Funcion para traer el token desde la web
-
-func getTokenFromWeb(config *oauth2.Config) (*oauth2.Token, error) {
-	// Generar el utl donde vamos a solicitar el token
-
-	authURL := config.AuthCodeURL(
-		"state-token",
-		oauth2.AccessTypeOffline,
-	)
-
-	fmt.Println("==============================")
-	fmt.Println("Autorizacion de GMAIL")
-	fmt.Println("==============================")
-	fmt.Println("Abra la siguiente URL en su navegador")
-	fmt.Println()
-	fmt.Println(authURL)
-	fmt.Println()
-	fmt.Println("==============================")
-
-	fmt.Print("Ingrese el codigo de autorizacion")
-
-	var autorizationCode string
-	if _, err := fmt.Scan(&autorizationCode); err != nil {
-		return nil, fmt.Errorf(
-			"No fue posible leer el codigo: %w", err,
-		)
-	}
-
-	token, err := config.Exchange(
-		context.Background(),
-		autorizationCode,
-	)
-
-	if err != nil {
-		return nil, fmt.Errorf(
-			"No fue posible obtener el token OAuth: %w:", err,
-		)
-	}	
-	return token, nil
 }
 
 // funcion de lectura de token desde el json
@@ -165,40 +95,6 @@ func tokenFromFile(path string) (*oauth2.Token, error) {
 	}
 
 	return token, nil
-}
-
-// Metondo para guardar el token
-func saveToken(path string, token *oauth2.Token) error {
-	err := os.MkdirAll("token", 0700)
-
-	if err != nil {
-		return fmt.Errorf(
-			"No fue posible crar la carpeta token:%w",
-			err,
-		)
-	}
-
-	file, err := os.OpenFile(
-		path,
-		os.O_RDWR|os.O_CREATE|os.O_TRUNC,
-		0600,
-	)
-	if err != nil {
-		return fmt.Errorf(
-			"No fue posible obtener el token.json: %w:",
-			err,
-		)
-	}
-	defer file.Close()
-
-	err = json.NewEncoder(file).Encode(token)
-	if err != nil {
-		return fmt.Errorf(
-			"No fue posible obtener el token.jeson: %w:",
-			err,
-		)
-	}
-	return nil
 }
 
 // sendEmail metodo que envia correo

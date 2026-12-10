@@ -20,11 +20,27 @@ Angular envía `/api` a la MID mediante el proxy de desarrollo. La MID resuelve 
 
 4. Ejecuta `go run .` desde `API_MID_AGROCAMPO` y `npm start` desde `frontend_AgroCampo`. Los puertos predeterminados son `8080` y `4200`. Abre `http://localhost:4200/#/login`.
 
-Para recuperar contraseñas, configura en la MID las credenciales y el token OAuth de Gmail. `AGROCAMPO_FRONTEND_URL` puede cambiar la dirección que aparece en los correos. Los enlaces duran 15 minutos. La MID guarda sesiones en memoria y solicita un nuevo inicio de sesión al reiniciarse.
+La MID guarda las sesiones en memoria y solicita un nuevo inicio de sesión al reiniciarse.
 
 Para tus pruebas, registra una cuenta y comprueba que puedes volver a entrar y modificar su perfil. Abre noticias, foro, contenido, soporte y estadísticas con datos de ejemplo. Con el rol correspondiente, publica contenido o actualiza una cotización. Desde Estadísticas, solicita un PDF o Excel y descárgalo en Mis reportes. La descarga conserva las cotizaciones de las últimas cuatro subastas al momento de la solicitud.
 
 La edición de veterinarias, productos y temas del foro requiere una sesión de administrador o veterinario. La autorización del servidor para las demás escrituras del directorio y la persistencia del campo de especialidad son tareas pendientes.
+
+## Códigos de registro y recuperación
+
+1. En la base de Usuarios, ejecuta la [migración de códigos de correo](../AgroCampo_Apis_Crud_Beego/api_Crud_usuarios/database/scripts/20261204_codigos_correo_up.sql).
+2. Activa la verificación en dos pasos en el Gmail que enviará los mensajes y [crea una contraseña de aplicación](https://support.google.com/mail/answer/185833?hl=es-419). Google muestra una clave de 16 caracteres.
+3. Define las variables en el servidor de la MID. Para probar en local, ejecuta lo siguiente en PowerShell 7 desde `API_MID_AGROCAMPO`.
+
+   ```powershell
+   $env:AGROCAMPO_GMAIL_CORREO = 'agrocampo@gmail.com'
+   $env:AGROCAMPO_GMAIL_CLAVE_APP = Read-Host -MaskInput 'Contraseña de aplicación de Google'
+   go run .
+   ```
+
+La MID se conecta a `smtp.gmail.com` por el puerto 587 con STARTTLS. Guarda la contraseña de aplicación como secreto del servidor. Si ya tienes configurado OAuth con `credentials/credentials.json` y `token/token.json`, la MID también admite ese envío cuando las dos variables de SMTP están vacías.
+
+El registro crea la cuenta después de verificar el código. En **Olvidé mi contraseña**, el usuario solicita un código y lo ingresa junto con la nueva contraseña. Cada código dura 15 minutos, admite cinco intentos y se usa una sola vez. Un reenvío puede solicitarse a partir de un minuto y reemplaza el código anterior.
 
 ## Conexión de veterinarias
 
