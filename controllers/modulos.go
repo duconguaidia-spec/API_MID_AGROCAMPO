@@ -128,9 +128,23 @@ func (c *ModulosController) Operar() {
 			recurso.ruta += "/" + strconv.Itoa(usuario.ID)
 		}
 	}
-	if nombre == "tickets" && metodo != http.MethodPost {
-		c.responder(405, nil, "Operación no disponible")
-		return
+	consultaTickets := nombre == "tickets" && metodo == http.MethodGet
+	if nombre == "tickets" {
+		if id != "" || (metodo != http.MethodGet && metodo != http.MethodPost) {
+			c.responder(http.StatusMethodNotAllowed, nil, "Operación no disponible")
+			return
+		}
+		if consultaTickets {
+			c.Ctx.Output.Header("Cache-Control", "private, no-store")
+			if !identificado {
+				c.responder(http.StatusUnauthorized, nil, "Inicia sesión para consultar los reportes")
+				return
+			}
+			if usuario.Rol != "administrador" {
+				c.responder(http.StatusForbidden, nil, "Solo el administrador puede consultar los reportes de soporte")
+				return
+			}
+		}
 	}
 	if nombre == "reportes" && !identificado {
 		c.responder(401, nil, "Inicia sesión para consultar o solicitar reportes")
@@ -238,6 +252,17 @@ func (c *ModulosController) Operar() {
 		cuerpo, _ = json.Marshal(datos)
 	}
 	query := "limit=-1"
+	if consultaTickets {
+		query = ""
+		if cursor := c.GetString("antes_de"); cursor != "" {
+			antesDe, err := strconv.ParseInt(cursor, 10, 64)
+			if err != nil || antesDe <= 0 {
+				c.responder(http.StatusBadRequest, nil, "El cursor de reportes no es válido")
+				return
+			}
+			query = "antes_de=" + strconv.FormatInt(antesDe, 10)
+		}
+	}
 	if nombre == "estadisticas-ganado" && metodo == http.MethodGet {
 		query += "&vista=panel"
 	}
@@ -262,7 +287,7 @@ func (c *ModulosController) Operar() {
 		return
 	}
 	if status >= 400 || !respuesta.Success {
-		if status >= 500 {
+		if status >= 500 || (consultaTickets && (status == http.StatusForbidden || status == http.StatusNotFound)) {
 			status = 502
 		} else if status < 400 {
 			status = 400
@@ -340,7 +365,8 @@ func peticionModulo(origen *http.Request, config, ruta, metodo string, datos []b
 	if config == "crud_usuarios" || cliente == clienteSincronizacion {
 
 		req.Header.Set("X-Agrocampo-Interno", beego.AppConfig.DefaultString("clave_crud_usuarios", ""))
-	} else if config == "crud_contenido" && metodo == http.MethodPatch {
+	} else if (config == "crud_contenido" && metodo == http.MethodPatch) ||
+		(config == "crud_soporte" && metodo == http.MethodGet && strings.HasPrefix(ruta, "tickets/")) {
 		if err := agregarClaveEdicionInterna(req); err != nil {
 			return resultado, 0, err
 		}

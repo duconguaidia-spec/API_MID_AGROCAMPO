@@ -5,7 +5,7 @@
 Angular envía `/api` a la MID mediante el proxy de desarrollo. La MID resuelve las rutas de cuenta, veterinarias, contenido, noticias, estadísticas, soporte y reportes. Cada CRUD trabaja con su esquema de PostgreSQL en la base `AGROCAMPO`.
 
 1. Inicia PostgreSQL. Prepara la base con [las instrucciones de `database_v2`](../database_v2/README.md). Si necesitas cuentas, categorías y datos de ejemplo, carga `02_datos_prueba_completa.sql` en la base de pruebas. Los usuarios creados solo en el almacenamiento del navegador deben registrarse en el nuevo formulario.
-2. Agrega `AGROCAMPO_CLAVE_INTERNA` con una clave aleatoria de al menos 32 caracteres a `AgroCampo_Apis_Crud_Beego/.env`. La MID y los CRUD de Usuarios, Contenido y Veterinarias leen esa clave al arrancar. Si se despliegan sin el archivo compartido, define la misma variable de entorno en esos servicios.
+2. Agrega `AGROCAMPO_CLAVE_INTERNA` con una clave aleatoria de al menos 32 caracteres a `AgroCampo_Apis_Crud_Beego/.env`. La MID y los CRUD de Usuarios, Contenido, Veterinarias y Soporte leen esa clave al arrancar. Si se despliegan sin el archivo compartido, define la misma variable de entorno en esos servicios.
 3. Desde cada carpeta de la tabla, ejecuta `go run .` en una terminal independiente. Los CRUD leen su configuración de PostgreSQL de `AgroCampo_Apis_Crud_Beego/.env`.
 
 | Carpeta dentro de `AgroCampo_Apis_Crud_Beego` | Puerto | Pantallas que dependen del servicio |
@@ -14,7 +14,7 @@ Angular envía `/api` a la MID mediante el proxy de desarrollo. La MID resuelve 
 | `api_Crud_Contenido` | 8082 | Foro, temas guardados y videos |
 | `api_Crud_Noticias` | 8083 | Noticias, detalle y categorías |
 | `api_Crud_Reportes` | 8084 | Historial y descarga de reportes |
-| `api_crud_Soporte` | 8085 | Preguntas frecuentes y registro de incidencias |
+| `api_crud_Soporte` | 8085 | Preguntas frecuentes, registro de incidencias y bandeja de soporte del administrador |
 | `api_Crud_usuarios` | 8086 | Registro, sesión, perfil y recuperación |
 | `api_Crud_Veterinarias` | 8087 | Directorio, registro, edición, eliminación y productos |
 
